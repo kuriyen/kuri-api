@@ -45,6 +45,9 @@ same file.
   and memory) and how widely, its physical links, and the graph as a reader
   sees it: the nodes there, then as changes.
 - `power`: waking a member that sleeps, and holding it awake as a lease.
+- `packages/kuri_shell`: not Rust, a Dart package. What an app's business
+  package asks of the shell it runs in: who is signed in, and how to reach
+  its service by contract and method. See its own README.
 
 ## Encoding
 

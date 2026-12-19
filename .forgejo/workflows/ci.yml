@@ -97,3 +97,37 @@ jobs:
         run: |
           cargo +"$MSRV" update
           cargo +"$MSRV" build --lib
+
+  # packages/kuri_shell: plain Dart, no Flutter; the Dart SDK comes with
+  # the Flutter SDK, the one pinned for the apps that use it.
+  dart:
+    name: dart
+    runs-on: linux-docker
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: packages/kuri_shell
+    env:
+      FLUTTER_VERSION: 3.47.2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Dart SDK
+        working-directory: .
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          "$HOME/flutter/bin/flutter" --disable-analytics
+          "$HOME/flutter/bin/dart" --version
+
+      - name: Format and analyze
+        run: |
+          dart pub get
+          dart format --output=none --set-exit-if-changed lib test
+          dart analyze --fatal-infos
+
+      - name: Tests
+        run: dart test

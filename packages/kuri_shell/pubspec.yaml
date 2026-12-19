@@ -1,0 +1,11 @@
+name: kuri_shell
+description: "What a business package asks its shell: who is here, and how to reach the backend. Values only; no transport."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.2
+
+dev_dependencies:
+  test: ^1.34.0
+  lints: ^6.0.0
