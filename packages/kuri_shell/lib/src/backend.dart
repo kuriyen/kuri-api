@@ -76,7 +76,7 @@ final class BackendError implements Exception {
   final String? message;
   final String? requestId;
 
-  /// From a 429's Retry-After.
+  /// How long the service asks to be left before it is asked again.
   final Duration? retryAfter;
 
   /// Never reached the backend.

@@ -28,6 +28,9 @@ void main() {
         {1: 'x'},
         Object(),
         {'file': Uint8List(3)},
+        double.nan,
+        [double.infinity],
+        {'n': double.negativeInfinity},
       ]) {
         expect(() => checkValue(bad), throwsA(isA<BackendError>()));
       }
@@ -66,12 +69,81 @@ void main() {
     test('a resume too old ends with resume_expired', () async {
       final b = FakeBackend();
       b.emit('chat/1', 'events', 'a');
+      b.emit('chat/1', 'events', 'b');
       b.forget();
+      // 'b' came after it and is gone.
       await expectLater(
         b.open('chat/1', 'events', from: '1'),
         emitsError(
           isA<BackendError>().having((e) => e.code, 'code', 'resume_expired'),
         ),
+      );
+    });
+  });
+
+  group('resuming', () {
+    test('each stream resumes on its own', () async {
+      final b = FakeBackend();
+      b.emit('chat/1', 'events', 'mine');
+      b.emit('chat/1', 'other', 'not mine');
+      final again = await b
+          .open('chat/1', 'events', from: '0')
+          .take(2)
+          .map((e) => e.kind)
+          .toList();
+      expect(again, ['ready', 'mine']);
+    });
+
+    test('a ready point given before any event is good', () async {
+      final b = FakeBackend();
+      final ready = await b.open('chat/1', 'events').first;
+      final again = await b.open('chat/1', 'events', from: ready.resume).first;
+      expect(again.kind, 'ready');
+    });
+
+    test('a resume nothing gave is too old', () async {
+      final b = FakeBackend();
+      for (final from in ['5', 'x']) {
+        await expectLater(
+          b.open('chat/1', 'events', from: from),
+          emitsError(
+            isA<BackendError>().having((e) => e.code, 'code', 'resume_expired'),
+          ),
+        );
+      }
+    });
+  });
+
+  group('downloads', () {
+    test('a file served comes down whole, with its type', () async {
+      final b = FakeBackend();
+      final data = List.generate(10, (i) => i);
+      b.serve('drive/1', 'f_1', data, type: 'text/plain');
+      final d = b.download('drive/1', 'f_1');
+      expect(d.length, 10);
+      expect(d.type, 'text/plain');
+      expect(await d.bytes.expand((c) => c).toList(), data);
+    });
+
+    test('a download cancelled ends with cancelled', () async {
+      final b = FakeBackend();
+      b.serve('drive/1', 'f_1', List.filled(10, 0));
+      final d = b.download('drive/1', 'f_1');
+      final got = <int>[];
+      final done = Completer<Object>();
+      d.bytes.listen((c) {
+        got.addAll(c);
+        d.cancel();
+      }, onError: (Object e) => done.complete(e));
+      final e = await done.future;
+      expect(e, isA<BackendError>().having((e) => e.code, 'code', 'cancelled'));
+      expect(got, hasLength(4));
+    });
+
+    test('a file not served is not found', () {
+      expect(
+        () => FakeBackend().download('drive/1', 'f_9'),
+        throwsA(isA<BackendError>().having((e) => e.code, 'code', 'not_found')),
       );
     });
   });

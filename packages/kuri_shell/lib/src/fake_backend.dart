@@ -12,6 +12,8 @@ const maxSafeInteger = 9007199254740991;
 /// [Backend]: JSON-shaped, no bytes, integers within 2^53.
 void checkValue(Object? value) {
   switch (value) {
+    case double(:final isFinite) when !isFinite:
+      throw BackendError('bad_answer', message: 'not a JSON number: $value');
     case null || bool() || String() || double():
       return;
     case int(:final abs) when abs() > maxSafeInteger:
@@ -40,8 +42,14 @@ void checkValue(Object? value) {
 final class FakeBackend implements Backend {
   final Map<(String, String), Object? Function(Object? args)> _handlers = {};
   final Map<(String, String), List<StreamController<Event>>> _streams = {};
-  final List<Event> _log = [];
+
+  /// Each method's events, kept for a stream resumed after them.
+  final Map<(String, String), List<Event>> _logs = {};
   int _resume = 0;
+
+  /// The resume point the logs were last cleared at: a resume before it
+  /// is too old.
+  int _forgotten = 0;
 
   /// Calls made, as `contract method`.
   final List<String> calls = [];
@@ -73,16 +81,17 @@ final class FakeBackend implements Backend {
     late final StreamController<Event> c;
     c = StreamController<Event>(
       onListen: () {
-        if (from != null && !_log.any((e) => e.resume == from)) {
+        final log = _logs[(contract, method)] ?? const <Event>[];
+        // Any point this fake gave, a ready's or an event's, is good until
+        // the logs are forgotten.
+        final after = from == null ? _resume : int.tryParse(from);
+        if (after == null || after < _forgotten || after > _resume) {
           c.addError(const BackendError('resume_expired'));
           c.close();
           return;
         }
         c.add(Event(resume: '$_resume', kind: 'ready'));
-        final start = from == null
-            ? _log.length
-            : _log.indexWhere((e) => e.resume == from) + 1;
-        _log.skip(start).forEach(c.add);
+        log.where((e) => int.parse(e.resume) > after).forEach(c.add);
         (_streams[(contract, method)] ??= []).add(c);
       },
       onCancel: () => _streams[(contract, method)]?.remove(c),
@@ -94,14 +103,18 @@ final class FakeBackend implements Backend {
   void emit(String contract, String method, String kind, [Object? data]) {
     checkValue(data);
     final e = Event(resume: '${++_resume}', kind: kind, data: data);
-    _log.add(e);
+    (_logs[(contract, method)] ??= []).add(e);
     for (final c in [...?_streams[(contract, method)]]) {
       c.add(e);
     }
   }
 
-  /// Forgets every event, as a service that cleared its log.
-  void forget() => _log.clear();
+  /// Forgets every event, as a service that cleared its log: a stream
+  /// resumed from before now ends with `resume_expired`.
+  void forget() {
+    _logs.clear();
+    _forgotten = _resume;
+  }
 
   /// Breaks every open stream, as a dropped connection.
   void drop() {
@@ -132,9 +145,49 @@ final class FakeBackend implements Backend {
 
   int _uploads = 0;
 
+  final Map<(String, String), (List<int>, String)> _files = {};
+
+  /// Makes [download] of [id] from [contract] give [bytes] as [type].
+  void serve(
+    String contract,
+    String id,
+    List<int> bytes, {
+    String type = 'application/octet-stream',
+  }) => _files[(contract, id)] = (bytes, type);
+
   @override
-  Download download(String contract, String id) =>
-      throw const BackendError('not_found');
+  Download download(String contract, String id) {
+    final file = _files[(contract, id)];
+    if (file == null) throw const BackendError('not_found');
+    return _FakeDownload(file.$1, file.$2);
+  }
+}
+
+final class _FakeDownload implements Download {
+  _FakeDownload(this._data, this.type);
+
+  final List<int> _data;
+  bool _cancelled = false;
+
+  @override
+  final String type;
+
+  @override
+  int get length => _data.length;
+
+  /// The file in chunks of at most 4 bytes; once cancelled, it ends with
+  /// `cancelled`.
+  @override
+  Stream<List<int>> get bytes async* {
+    for (var i = 0; i < _data.length; i += 4) {
+      await Future<void>.delayed(Duration.zero);
+      if (_cancelled) throw const BackendError('cancelled');
+      yield _data.sublist(i, i + 4 > _data.length ? _data.length : i + 4);
+    }
+  }
+
+  @override
+  void cancel() => _cancelled = true;
 }
 
 final class _FakeTransfer implements Transfer {
