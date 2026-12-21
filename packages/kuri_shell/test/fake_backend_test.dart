@@ -185,6 +185,36 @@ void main() {
       expect(timers.where((t) => t.isActive), isEmpty);
     });
 
+    test('a download paused or cancelled mid-way leaves no timer', () async {
+      for (final stop in ['pause', 'cancel']) {
+        final timers = <Timer>[];
+        await runZoned(
+          () async {
+            final b = FakeBackend();
+            b.serve('drive/1', 'f_1', List.filled(64, 1));
+            final d = b.download('drive/1', 'f_1');
+            final got = Completer<void>();
+            late final StreamSubscription<List<int>> sub;
+            sub = d.bytes.listen((_) {
+              if (got.isCompleted) return;
+              stop == 'pause' ? sub.pause() : sub.cancel();
+              got.complete();
+            });
+            await got.future;
+            expect(timers.where((t) => t.isActive), isEmpty, reason: stop);
+            await sub.cancel();
+          },
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, f) {
+              final t = parent.createTimer(zone, duration, f);
+              timers.add(t);
+              return t;
+            },
+          ),
+        );
+      }
+    });
+
     test('a download is one stream, listened to once', () async {
       final b = FakeBackend();
       b.serve('drive/1', 'f_1', List.filled(10, 1));
