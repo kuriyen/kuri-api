@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'backend.dart';
 import 'who.dart';
 
+/// A resume point as this fake gives one: a number in decimal, as written.
+final _point = RegExp(r'^(0|[1-9][0-9]*)$');
+
 /// The largest integer a value may carry: past it, Dart on the web loses
 /// digits.
 const maxSafeInteger = 9007199254740991;
@@ -84,7 +87,9 @@ final class FakeBackend implements Backend {
         final log = _logs[(contract, method)] ?? const <Event>[];
         // Any point this fake gave, a ready's or an event's, is good until
         // the logs are forgotten.
-        final after = from == null ? _resume : int.tryParse(from);
+        final after = from == null
+            ? _resume
+            : (_point.hasMatch(from) ? int.tryParse(from) : null);
         if (after == null || after < _forgotten || after > _resume) {
           c.addError(const BackendError('resume_expired'));
           c.close();
@@ -175,15 +180,36 @@ final class _FakeDownload implements Download {
   @override
   int get length => _data.length;
 
-  /// The file in chunks of at most 4 bytes; once cancelled, it ends with
-  /// `cancelled`.
+  /// The file in chunks of at most 4 bytes, one stream for the download,
+  /// listened to once; once cancelled, it ends with `cancelled`, an empty
+  /// file too. Cancelling the subscription stops it quietly.
   @override
-  Stream<List<int>> get bytes async* {
-    for (var i = 0; i < _data.length; i += 4) {
-      await Future<void>.delayed(Duration.zero);
-      if (_cancelled) throw const BackendError('cancelled');
-      yield _data.sublist(i, i + 4 > _data.length ? _data.length : i + 4);
+  late final Stream<List<int>> bytes = _bytes();
+
+  Stream<List<int>> _bytes() {
+    late final StreamController<List<int>> c;
+    var at = 0;
+    var listening = true;
+    void next() {
+      if (!listening) return;
+      if (_cancelled) {
+        c.addError(const BackendError('cancelled'));
+        c.close();
+      } else if (at >= _data.length) {
+        c.close();
+      } else {
+        final end = at + 4 > _data.length ? _data.length : at + 4;
+        c.add(_data.sublist(at, end));
+        at = end;
+        Timer.run(next);
+      }
     }
+
+    c = StreamController<List<int>>(
+      onListen: () => Timer.run(next),
+      onCancel: () => listening = false,
+    );
+    return c.stream;
   }
 
   @override

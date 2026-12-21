@@ -84,14 +84,16 @@ void main() {
   group('resuming', () {
     test('each stream resumes on its own', () async {
       final b = FakeBackend();
-      b.emit('chat/1', 'events', 'mine');
       b.emit('chat/1', 'other', 'not mine');
+      b.emit('chat/1', 'events', 'mine');
+      b.emit('chat/1', 'other', 'not mine either');
+      b.emit('chat/1', 'events', 'mine too');
       final again = await b
           .open('chat/1', 'events', from: '0')
-          .take(2)
+          .take(3)
           .map((e) => e.kind)
           .toList();
-      expect(again, ['ready', 'mine']);
+      expect(again, ['ready', 'mine', 'mine too']);
     });
 
     test('a ready point given before any event is good', () async {
@@ -103,7 +105,7 @@ void main() {
 
     test('a resume nothing gave is too old', () async {
       final b = FakeBackend();
-      for (final from in ['5', 'x']) {
+      for (final from in ['5', 'x', '0x0', '+0', ' 0 ', '00']) {
         await expectLater(
           b.open('chat/1', 'events', from: from),
           emitsError(
@@ -138,6 +140,40 @@ void main() {
       final e = await done.future;
       expect(e, isA<BackendError>().having((e) => e.code, 'code', 'cancelled'));
       expect(got, hasLength(4));
+    });
+
+    test('a download is one stream, listened to once', () async {
+      final b = FakeBackend();
+      b.serve('drive/1', 'f_1', List.filled(10, 1));
+      final d = b.download('drive/1', 'f_1');
+      expect(identical(d.bytes, d.bytes), isTrue);
+      final first = d.bytes.listen((_) {});
+      expect(() => d.bytes.listen((_) {}), throwsStateError);
+      await first.cancel();
+    });
+
+    test('cancelling a download and its subscription raises nothing', () async {
+      final b = FakeBackend();
+      b.serve('drive/1', 'f_1', List.filled(64, 1));
+      final d = b.download('drive/1', 'f_1');
+      final sub = d.bytes.listen((_) {});
+      await Future<void>.delayed(Duration.zero);
+      d.cancel();
+      await sub.cancel();
+    });
+
+    test('an empty download cancelled ends with cancelled', () async {
+      final b = FakeBackend();
+      b.serve('drive/1', 'empty', const []);
+      final d = b.download('drive/1', 'empty')..cancel();
+      await expectLater(
+        d.bytes,
+        emitsError(
+          isA<BackendError>().having((e) => e.code, 'code', 'cancelled'),
+        ),
+      );
+      final whole = b.download('drive/1', 'empty');
+      expect(await whole.bytes.toList(), isEmpty);
     });
 
     test('a file not served is not found', () {
