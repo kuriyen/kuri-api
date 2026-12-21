@@ -182,7 +182,8 @@ final class _FakeDownload implements Download {
 
   /// The file in chunks of at most 4 bytes, one stream for the download,
   /// listened to once; once cancelled, it ends with `cancelled`, an empty
-  /// file too. Cancelling the subscription stops it quietly.
+  /// file too. It sends nothing while paused, and cancelling the
+  /// subscription stops it quietly, leaving no timer behind.
   @override
   late final Stream<List<int>> bytes = _bytes();
 
@@ -190,8 +191,11 @@ final class _FakeDownload implements Download {
     late final StreamController<List<int>> c;
     var at = 0;
     var listening = true;
+    Timer? step;
+    late final void Function() schedule;
     void next() {
-      if (!listening) return;
+      step = null;
+      if (!listening || c.isPaused) return;
       if (_cancelled) {
         c.addError(const BackendError('cancelled'));
         c.close();
@@ -201,13 +205,26 @@ final class _FakeDownload implements Download {
         final end = at + 4 > _data.length ? _data.length : at + 4;
         c.add(_data.sublist(at, end));
         at = end;
-        Timer.run(next);
+        schedule();
       }
     }
 
+    schedule = () {
+      if (listening && !c.isPaused) step ??= Timer(Duration.zero, next);
+    };
+    void stop() {
+      step?.cancel();
+      step = null;
+    }
+
     c = StreamController<List<int>>(
-      onListen: () => Timer.run(next),
-      onCancel: () => listening = false,
+      onListen: schedule,
+      onPause: stop,
+      onResume: schedule,
+      onCancel: () {
+        listening = false;
+        stop();
+      },
     );
     return c.stream;
   }

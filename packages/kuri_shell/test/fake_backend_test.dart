@@ -142,6 +142,49 @@ void main() {
       expect(got, hasLength(4));
     });
 
+    test('a download sends nothing while paused', () async {
+      final b = FakeBackend();
+      b.serve('drive/1', 'f_1', List.filled(10, 0));
+      final d = b.download('drive/1', 'f_1');
+      final got = <int>[];
+      Object? error;
+      try {
+        await for (final chunk in d.bytes) {
+          got.addAll(chunk);
+          await Future<void>.delayed(const Duration(milliseconds: 1));
+          d.cancel();
+        }
+      } on BackendError catch (e) {
+        error = e;
+      }
+      expect(got, hasLength(4));
+      expect(
+        error,
+        isA<BackendError>().having((e) => e.code, 'code', 'cancelled'),
+      );
+    });
+
+    test('a download cancelled leaves no timer behind', () async {
+      final timers = <Timer>[];
+      await runZoned(
+        () async {
+          final b = FakeBackend();
+          b.serve('drive/1', 'f_1', List.filled(64, 1));
+          final d = b.download('drive/1', 'f_1');
+          final sub = d.bytes.listen((_) {});
+          await sub.cancel();
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, f) {
+            final t = parent.createTimer(zone, duration, f);
+            timers.add(t);
+            return t;
+          },
+        ),
+      );
+      expect(timers.where((t) => t.isActive), isEmpty);
+    });
+
     test('a download is one stream, listened to once', () async {
       final b = FakeBackend();
       b.serve('drive/1', 'f_1', List.filled(10, 1));
