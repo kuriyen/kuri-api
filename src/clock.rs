@@ -48,6 +48,15 @@ pub const TIME_NONCE_LEN: usize = 16;
 /// The longest round trip an answer may take and still be used: one second.
 pub const MAX_ROUND_TRIP_NS: i64 = 1_000_000_000;
 
+/// How much earlier than one before it a reading of the home's clock can come
+/// out on one node: two seconds, twice [`MAX_ROUND_TRIP_NS`].
+///
+/// Readings are not monotonic. Each is off by up to half a round trip, so the
+/// next one can be up to a round trip earlier, plus drift. So whatever a node
+/// forgets because its time has passed, it forgets this much later: otherwise
+/// what that refused could pass at a reading that steps back.
+pub const MAX_STEP_BACK_NS: i64 = 2 * MAX_ROUND_TRIP_NS;
+
 /// How often a node reads the clock again: every 10 minutes.
 pub const READ_EVERY_NS: i64 = 600_000_000_000;
 

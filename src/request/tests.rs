@@ -1,7 +1,7 @@
 use ed25519_dalek::{Signer, SigningKey};
 
 use super::*;
-use crate::grant::{PrincipalId, MAX_GRANT_LIFETIME_NS};
+use crate::grant::{PrincipalId, DEADLINE_SLACK_NS, MAX_GRANT_LIFETIME_NS};
 use crate::registry::{CapabilityKind, NodeId, Scope};
 use crate::revocation::{Revocation, RevocationList, RevokeHeartbeat};
 use crate::{from_cbor, to_cbor};
@@ -490,4 +490,33 @@ fn refusals_read_as_the_contracts_errors() {
         GrantError::from(Refusal::Grant(Rejection::BadSignature)),
         GrantError::UntrustedSignature
     );
+}
+
+#[test]
+fn a_revoked_grant_does_not_pass_when_the_clock_steps_back() {
+    let end = NOW + MAX_GRANT_LIFETIME_NS + DEADLINE_SLACK_NS;
+    let digest = RequestDigest::of("registry/1.Watch", b"body");
+    // The furthest off that a deadline may be, one inside the step back, and
+    // that of a grant that lives as long as a grant may and no longer.
+    for deadline in [end, end - SECOND, NOW + MAX_GRANT_LIFETIME_NS] {
+        // Whenever it was pruned, and however far the next reading is back.
+        for pruned in [end - 1, end, end + 1, end + MAX_STEP_BACK_NS] {
+            for back in [0, 1, SECOND, MAX_STEP_BACK_NS] {
+                let mut requests = requests();
+                requests.revocations().revoked(&revocation(NOW)).unwrap();
+                requests.prune(pruned);
+                let now = pruned - back;
+                let signature = holder().sign(&[1; 16], &digest, now, [3; 16]);
+                let grant = grant_expiring(deadline);
+                let answer = requests.check(&grant, &target(&node()), &digest, &signature, now);
+                assert!(
+                    matches!(
+                        answer,
+                        Err(Refusal::Revoked | Refusal::Grant(Rejection::Expired))
+                    ),
+                    "deadline {deadline}, pruned at {pruned}, read {back} back: {answer:?}"
+                );
+            }
+        }
+    }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- A revocation is forgotten two seconds after it runs out, no longer at once.
+  A node's reading of the home's clock can step back by that much, and a
+  revoked grant whose deadline used up more than 28 of the 30 seconds of slack
+  could then pass again. `clock::MAX_STEP_BACK_NS` names the bound, and
+  `NONCE_MARGIN_NS` is that bound now, with the value it had.
+
 ## 0.1.3 — 2026-11-21
 
 - `MAX_MESSAGE_BYTES`: the longest message on the home's mesh, 64 KiB, as a

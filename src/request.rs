@@ -70,7 +70,7 @@ use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::clock::MAX_ROUND_TRIP_NS;
+use crate::clock::MAX_STEP_BACK_NS;
 use crate::grant::{Grant, GrantError, IssuerKey, Rejection, Target, Verified};
 use crate::revocation::Revocations;
 
@@ -105,15 +105,15 @@ pub const REQUEST_AHEAD_NS: i64 = NONCE_MARGIN_NS;
 /// before a restart, when its nonce was recorded in a record now lost.
 pub const START_GUARD_NS: i64 = REQUEST_AHEAD_NS + NONCE_MARGIN_NS;
 
-/// How much longer than the window a nonce is kept: two seconds, twice
-/// [`MAX_ROUND_TRIP_NS`].
+/// How much longer than the window a nonce is kept: two seconds,
+/// [`MAX_STEP_BACK_NS`].
 ///
 /// A peer's reading of the home's clock is not monotonic. Each reading is off
 /// by up to half a round trip, so the next one can be up to a round trip
 /// earlier, plus drift. Without the margin, a reading that steps back just
 /// after a nonce is forgotten would let the same request pass the window
 /// again.
-pub const NONCE_MARGIN_NS: i64 = 2 * MAX_ROUND_TRIP_NS;
+pub const NONCE_MARGIN_NS: i64 = MAX_STEP_BACK_NS;
 
 /// How often [`Requests::check`] forgets what has run out: once a second, so a
 /// busy peer does not walk its whole record of nonces on every request.
@@ -347,7 +347,7 @@ impl Requests {
 
     /// Forgets nonces whose requests can no longer pass the window, even after
     /// the clock steps back by up to [`NONCE_MARGIN_NS`], and revocations
-    /// that have run out. [`check`] does this as it goes, at most once a
+    /// that have run out by as much. [`check`] does this as it goes, at most once a
     /// second; a peer may also call it when idle.
     ///
     /// Keeping a nonce past its time changes no answer: its request fails the

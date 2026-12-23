@@ -76,9 +76,9 @@ fn a_revoked_principal_stays_revoked_until_its_grants_have_expired() {
     assert!(revocations.is_revoked(&principal("guest"), end - 1));
     assert!(!revocations.is_revoked(&principal("guest"), end));
     assert!(!revocations.is_revoked(&principal("owner"), T));
-    revocations.prune(end - 1);
+    revocations.prune(end + MAX_STEP_BACK_NS - 1);
     assert_eq!(revocations.len(), 1);
-    revocations.prune(end);
+    revocations.prune(end + MAX_STEP_BACK_NS);
     assert!(revocations.is_empty());
 }
 

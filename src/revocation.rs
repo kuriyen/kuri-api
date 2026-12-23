@@ -17,7 +17,8 @@
 //! A provider keeps each revoked principal until `until_ns`, and at least
 //! until `revoked_ns` plus the longest lifetime and the deadline's slack
 //! ([`DEADLINE_SLACK_NS`]), and until then refuses every request whose grant
-//! names it ([`Revocations`]).
+//! names it ([`Revocations`]). It forgets one only [`MAX_STEP_BACK_NS`] after
+//! that, since its next reading of the clock can be that much earlier.
 //!
 //! # Finding one that was missed
 //!
@@ -54,6 +55,7 @@ use std::collections::HashMap;
 use ed25519_dalek::Signature;
 use serde::{Deserialize, Serialize};
 
+use crate::clock::MAX_STEP_BACK_NS;
 use crate::grant::{
     IssuerKey, PrincipalId, DEADLINE_SLACK_NS, MAX_GRANT_LIFETIME_NS, MAX_PRINCIPAL_LEN,
 };
@@ -263,10 +265,13 @@ impl Revocations {
             .is_some_and(|until| now_ns < *until)
     }
 
-    /// Forgets revocations that have run out, at `now_ns` on the home's
-    /// clock.
+    /// Forgets revocations that ran out at least [`MAX_STEP_BACK_NS`] before
+    /// `now_ns` on the home's clock. Until then a later reading of the clock
+    /// can still be one at which a grant that the revocation ends has not
+    /// expired.
     pub fn prune(&mut self, now_ns: i64) {
-        self.revoked.retain(|_, until| now_ns < *until);
+        let surely = now_ns.saturating_sub(MAX_STEP_BACK_NS);
+        self.revoked.retain(|_, until| surely < *until);
     }
 
     /// How many revoked principals are kept.
