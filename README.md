@@ -49,6 +49,13 @@ same file.
   package asks of the shell it runs in: who is signed in, and how to reach
   its service by contract and method. See its own README.
 
+## Proofs
+
+`verif` holds a model of the grant check and of revocations in Lean, with
+proofs of what they can never do, and holds this crate to the model's answers.
+Its [README](verif/README.md) says in plain words what is proved, what is
+assumed and what is not covered.
+
 ## Encoding
 
 Every type encodes as CBOR maps with named keys. A table is a struct whose

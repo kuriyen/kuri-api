@@ -9,6 +9,8 @@ repository = "https://github.com/kuriyen/kuri-api"
 description = "The contracts of a home's system plane as plain Rust types: grants and the checks a peer runs offline, signed requests, the home's clock, revocations, the registry and power. Bound to no transport."
 keywords = ["home", "grants", "registry", "ed25519", "cbor"]
 categories = ["authentication", "encoding"]
+# The proofs, which only the repository needs.
+exclude = ["/verif"]
 
 [dependencies]
 ciborium = "0.2"
