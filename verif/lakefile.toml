@@ -1,0 +1,8 @@
+name = "kuri-api-verif"
+defaultTargets = ["Spec", "Proofs"]
+
+[[lean_lib]]
+name = "Spec"
+
+[[lean_lib]]
+name = "Proofs"
